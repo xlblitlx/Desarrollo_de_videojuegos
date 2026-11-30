@@ -47,6 +47,10 @@ func _ready() -> void:
 		var efectos := EfectosDanoNave.new()
 		efectos.name = "EfectosDanoNave"
 		_jugador.add_child(efectos)
+	if is_instance_valid(_jugador) and _jugador.get_node_or_null("EfectoLineasPropulsor") == null:
+		var lineas := EfectoLineasPropulsor.new()
+		lineas.name = "EfectoLineasPropulsor"
+		_jugador.add_child(lineas)
 
 
 func _construir_interfaz() -> void:

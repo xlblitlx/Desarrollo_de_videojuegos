@@ -36,13 +36,17 @@ var multiplicador_consumo: float = 1.0
 
 var _destruido: bool = false
 var _invulnerable_restante: float = 0.0
-var _gracia_escape_orbita: float = 0.0
 
 
 func _ready() -> void:
 	vida_actual = vida_maxima
 	energia_actual = energia_maxima
 	vida_cambiada.emit(vida_actual, vida_maxima)
+
+	if get_node_or_null("EfectoLineasPropulsor") == null:
+		var lineas := EfectoLineasPropulsor.new()
+		lineas.name = "EfectoLineasPropulsor"
+		add_child(lineas)
 
 
 func _physics_process(delta: float) -> void:
@@ -56,13 +60,7 @@ func _physics_process(delta: float) -> void:
 	var escapando := propulsor_activo and not propulsor_agotado
 	if gestor_orbita:
 		velocity = gestor_orbita.aplicar_fisica_orbital(
-			global_position, velocity, velocidad_propulsion, propulsor_activo and not propulsor_agotado, delta
-		)
-
-	# Solo aplica la trayectoria circular cuando NO estás propulsando ni recién saliendo de la órbita
-	if gestor_orbita and not escapando and _gracia_escape_orbita <= 0.0:
-		velocity = gestor_orbita.aplicar_fisica_orbital(
-			global_position, velocity, velocidad_propulsion, false, delta
+			global_position, velocity, velocidad_propulsion, escapando, delta
 		)
 
 	move_and_slide()
@@ -106,24 +104,90 @@ func recibir_dano(cantidad: float, ignorar_iframes: bool = false) -> void:
 
 
 func _finalizar_partida() -> void:
+	if _destruido:
+		return
 	_destruido = true
-	if mesh:
-		mesh.visible = true
+	propulsor_activo = false
+	velocity = Vector3.ZERO
 
-	var gestor_oleadas := get_tree().current_scene.find_child("GestorOleadas", true, false)
+	if mesh:
+		mesh.visible = false
+	for gp in find_children("*", "GPUParticles3D", true, false):
+		(gp as GPUParticles3D).emitting = false
+
+	var escena := get_tree().current_scene
+	if is_instance_valid(escena):
+		EfectoCombate.crear(escena, global_position, Color("#ffae52"), 2.4)
+		EfectoCombate.crear(escena, global_position, Color("#5ce6f5"), 1.65)
+		_crear_chispas_explosion(escena, global_position)
+
+	var cam := get_viewport().get_camera_3d()
+	if is_instance_valid(cam):
+		var tw := cam.create_tween()
+		for i in 6:
+			var fuerza := lerpf(0.65, 0.05, float(i) / 6.0)
+			tw.tween_property(cam, "h_offset", randf_range(-fuerza, fuerza), 0.05)
+			tw.parallel().tween_property(cam, "v_offset", randf_range(-fuerza, fuerza), 0.05)
+		tw.tween_property(cam, "h_offset", 0.0, 0.05)
+		tw.parallel().tween_property(cam, "v_offset", 0.0, 0.05)
+
+	var gestor_oleadas := escena.find_child("GestorOleadas", true, false) if is_instance_valid(escena) else null
 	var estadisticas := {
 		"tiempo": gestor_oleadas.tiempo_supervivencia if gestor_oleadas else 0.0,
 		"oleada": gestor_oleadas.nivel_intensidad if gestor_oleadas else 1,
 	}
+
+	await get_tree().create_timer(0.85, false).timeout
+	if not is_inside_tree():
+		return
 
 	if EventosJuego and EventosJuego.has_signal("partida_terminada") and EventosJuego.partida_terminada.get_connections().size() > 0:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		EventosJuego.partida_terminada.emit(estadisticas)
 		get_tree().paused = true
 	else:
-		await get_tree().create_timer(1.0).timeout
-		if is_inside_tree():
-			get_tree().reload_current_scene()
+		get_tree().reload_current_scene()
+
+
+func _crear_chispas_explosion(padre: Node, pos: Vector3) -> void:
+	var chispas := GPUParticles3D.new()
+	chispas.one_shot = true
+	chispas.explosiveness = 0.95
+	chispas.amount = 48
+	chispas.lifetime = 0.85
+
+	var proc := ParticleProcessMaterial.new()
+	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	proc.emission_sphere_radius = 0.4
+	proc.spread = 180.0
+	proc.initial_velocity_min = 9.0
+	proc.initial_velocity_max = 24.0
+	proc.gravity = Vector3.ZERO
+	proc.damping_min = 4.5
+	proc.damping_max = 8.0
+	proc.scale_min = 0.3
+	proc.scale_max = 0.85
+	proc.color = Color("#ffae52")
+	chispas.process_material = proc
+
+	var bola := SphereMesh.new()
+	bola.radius = 0.22
+	bola.height = 0.44
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.emission_enabled = true
+	mat.emission = Color("#ff7b39")
+	mat.emission_energy_multiplier = 3.0
+	bola.material = mat
+	chispas.draw_pass_1 = bola
+
+	padre.add_child(chispas)
+	chispas.global_position = pos
+	chispas.emitting = true
+	get_tree().create_timer(1.1, true).timeout.connect(func():
+		if is_instance_valid(chispas):
+			chispas.queue_free()
+	)
 
 
 func curar(cantidad: float) -> void:
@@ -171,7 +235,6 @@ func _procesar_movimiento(delta: float) -> void:
 	if gestor_orbita:
 		gestor_orbita.usa_propulsores = propulsor_activo
 
-	# Durante el despegue orbital, gira la nariz de la nave perpendicularmente hacia afuera
 	if gestor_orbita and gestor_orbita.intentando_escapar and mesh:
 		var dir_despegue := gestor_orbita.direccion_escape_radial
 		if dir_despegue.length_squared() > 0.001:

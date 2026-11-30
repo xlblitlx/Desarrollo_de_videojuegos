@@ -7,6 +7,7 @@ signal enemigo_destruido(posicion_global: Vector3)
 @export var escena_enemigo: PackedScene
 @export var intervalo_spawn: float = 2.4
 @export var max_enemigos: int = 12
+@export var max_vanguardias_simultaneos: int = 2
 @export var activo: bool = true
 @export var distancia_segura: float = 34.0
 
@@ -30,7 +31,7 @@ func _physics_process(delta: float) -> void:
 	if not activo or escena_enemigo == null:
 		return
 
-	# Escalado automático de intensidad y presupuesto con el tiempo de partida
+	# Escalado progresivo cada 35 segundos
 	_tiempo_partida += delta
 	intensidad = clampi(1 + int(_tiempo_partida / 35.0), 1, 5)
 	presupuesto = 8 + (intensidad - 1) * 4
@@ -48,8 +49,8 @@ func _physics_process(delta: float) -> void:
 	var grupo := get_tree().get_nodes_in_group("enemigos")
 	var ocupados := 0
 	for nodo in grupo:
-		if nodo is Enemigo:
-			ocupados += Enemigo.COSTES[(nodo as Enemigo).rol]
+		if nodo.has_meta("coste_rol"):
+			ocupados += int(nodo.get_meta("coste_rol"))
 		else:
 			ocupados += 1
 
@@ -57,32 +58,90 @@ func _physics_process(delta: float) -> void:
 	for i in range(cantidad):
 		if grupo.size() >= max_enemigos or ocupados >= presupuesto:
 			break
-		var rol := _elegir_rol(presupuesto - ocupados)
+
+		var rol := _elegir_rol_equitativo(presupuesto - ocupados)
 		var posicion := _buscar_posicion(grupo)
 		if posicion == Vector3.INF:
 			break
 
-		var nave := escena_enemigo.instantiate() as Enemigo
+		var nave := _instanciar_enemigo(rol, posicion)
 		if nave == null:
 			break
-		nave.rol = rol
-		nave.establecer_objetivo(_jugador)
-		nave.destruido.connect(_notificar_baja)
-		add_child(nave)
-		nave.global_position = posicion
 
-		_presentados[rol] = true
-		enemigo_generado.emit(nave)
-		ocupados += Enemigo.COSTES[rol]
+		ocupados += Enemigo.COSTES[int(rol)]
 		grupo.append(nave)
 
 
-func _elegir_rol(disponible: int) -> Enemigo.Rol:
-	var dado := randf()
-	if intensidad >= 3 and disponible >= 3 and (not _presentados.has(Enemigo.Rol.ARTILLERO) or dado < 0.24):
-		return Enemigo.Rol.ARTILLERO
-	if intensidad >= 2 and disponible >= 2 and (not _presentados.has(Enemigo.Rol.EMBESTIDOR) or dado < 0.54):
+func _instanciar_enemigo(rol: Enemigo.Rol, posicion: Vector3) -> Node3D:
+	var nave := escena_enemigo.instantiate() as Node3D
+	if nave == null:
+		return null
+
+	var coste: int = int(Enemigo.COSTES[int(rol)])
+	nave.set_meta("coste_rol", coste)
+	nave.set("rol", rol)
+
+	if nave.has_method("establecer_objetivo"):
+		nave.call("establecer_objetivo", _jugador)
+	if nave.has_signal("destruido"):
+		nave.connect("destruido", _notificar_baja)
+
+	add_child(nave)
+	nave.global_position = posicion
+
+	_presentados[rol] = true
+	enemigo_generado.emit(nave)
+	return nave
+
+
+func _elegir_rol_equitativo(disponible: int) -> Enemigo.Rol:
+	var activos_vanguardia := get_tree().get_nodes_in_group("enemigos_vanguardia").size()
+	var limite_vanguardias := max_vanguardias_simultaneos + (1 if intensidad >= 4 else 0)
+
+	# Presentación progresiva: introduce cada arquetipo una vez al alcanzar su nivel de intensidad
+	if not _presentados.has(Enemigo.Rol.PERSEGUIDOR):
+		return Enemigo.Rol.PERSEGUIDOR
+	if intensidad >= 2 and disponible >= 2 and not _presentados.has(Enemigo.Rol.EMBESTIDOR):
 		return Enemigo.Rol.EMBESTIDOR
+	if intensidad >= 2 and disponible >= 2 and activos_vanguardia < limite_vanguardias and not _presentados.has(Enemigo.Rol.VANGUARDIA):
+		return Enemigo.Rol.VANGUARDIA
+	if intensidad >= 3 and disponible >= 3 and not _presentados.has(Enemigo.Rol.ARTILLERO):
+		return Enemigo.Rol.ARTILLERO
+
+	# Selección ponderada equitativa según la intensidad actual
+	var candidatos: Array[Enemigo.Rol] = []
+	var pesos: Array[float] = []
+
+	# 1. Perseguidor (siempre disponible, base de la oleada)
+	candidatos.append(Enemigo.Rol.PERSEGUIDOR)
+	pesos.append(70.0 if intensidad == 1 else (45.0 if intensidad == 2 else 30.0))
+
+	# 2. Embestidor (entra desde intensidad 2)
+	if intensidad >= 2 and disponible >= 2:
+		candidatos.append(Enemigo.Rol.EMBESTIDOR)
+		pesos.append(30.0 if intensidad == 2 else 25.0)
+
+	# 3. Vanguardia (entra desde intensidad 2, limitado a 2-3 simultáneos para no saturar)
+	if intensidad >= 2 and disponible >= 2 and activos_vanguardia < limite_vanguardias:
+		candidatos.append(Enemigo.Rol.VANGUARDIA)
+		pesos.append(25.0 if intensidad <= 3 else 22.0)
+
+	# 4. Artillero (entra desde intensidad 3)
+	if intensidad >= 3 and disponible >= 3:
+		candidatos.append(Enemigo.Rol.ARTILLERO)
+		pesos.append(20.0 if intensidad == 3 else 23.0)
+
+	var total_peso := 0.0
+	for p in pesos:
+		total_peso += p
+
+	var tirada := randf() * total_peso
+	var acumulado := 0.0
+	for idx in range(candidatos.size()):
+		acumulado += pesos[idx]
+		if tirada <= acumulado:
+			return candidatos[idx]
+
 	return Enemigo.Rol.PERSEGUIDOR
 
 
