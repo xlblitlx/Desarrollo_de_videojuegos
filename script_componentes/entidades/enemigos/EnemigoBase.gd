@@ -7,6 +7,21 @@ enum Estado { ENTRADA, APROXIMAR, PREPARAR, ATACAR, RECUPERAR }
 
 const SenalEnemiga := preload("res://script_componentes/entidades/senal_enemiga.gd")
 
+const SHADER_CONTORNO_ROL := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+
+uniform vec4 color_rol : source_color = vec4(1.0, 0.38, 0.5, 1.0);
+uniform float intensidad : hint_range(0.0, 5.0) = 1.85;
+uniform float potencia_borde : hint_range(1.0, 6.0) = 2.4;
+
+void fragment() {
+	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), potencia_borde);
+	ALBEDO = color_rol.rgb * intensidad;
+	ALPHA = fresnel * color_rol.a;
+}
+"""
+
 @export var duracion_entrada: float = 0.75
 @export var vida_base: float = 18.0
 @export var velocidad_base: float = 15.0
@@ -17,6 +32,10 @@ const SenalEnemiga := preload("res://script_componentes/entidades/senal_enemiga.
 @export var color_rol: Color = Color("#f0607e")
 @export var escala_rol: Vector3 = Vector3.ONE
 @export var indice_senal: int = 0
+
+@export_group("Identificacion Visual")
+@export var intensidad_emision_rol: float = 3.2
+@export var intensidad_contorno_rol: float = 1.85
 
 var estado := Estado.ENTRADA
 var vida: float = 18.0
@@ -32,6 +51,8 @@ var _lejos: float = 0.0
 var _lado: float = 1.0
 var _senal: Node3D = null
 var _mallas_originales: Dictionary = {}
+var _overlay_rol: ShaderMaterial = null
+var _baliza_rol: MeshInstance3D = null
 
 
 func _ready() -> void:
@@ -55,11 +76,85 @@ func _inicializar_estadisticas() -> void:
 	add_child(_senal)
 	_senal.configurar(indice_senal, color_rol)
 
+	_aplicar_identidad_visual_rol()
+
 	for mi in _mallas_originales:
 		if is_instance_valid(mi):
 			var escala_objetivo: Vector3 = (_mallas_originales[mi] as Vector3) * escala_rol
 			mi.set_meta("escala_final", escala_objetivo)
 			mi.scale = Vector3.ONE * 0.05 if estado == Estado.ENTRADA else escala_objetivo
+
+
+func _aplicar_identidad_visual_rol() -> void:
+	# 1. Contorno Fresnel neón para recortar la silueta contra el espacio y planetas
+	if _overlay_rol == null:
+		var shader := Shader.new()
+		shader.code = SHADER_CONTORNO_ROL
+		_overlay_rol = ShaderMaterial.new()
+		_overlay_rol.shader = shader
+	_overlay_rol.set_shader_parameter("color_rol", Color(color_rol.r, color_rol.g, color_rol.b, 0.9))
+	_overlay_rol.set_shader_parameter("intensidad", intensidad_contorno_rol)
+
+	# 2. Teñido emisivo intenso en motores/detalles y leve tinte en el casco
+	for nodo_mi in _mallas_originales:
+		var mi := nodo_mi as MeshInstance3D
+		if not is_instance_valid(mi):
+			continue
+		mi.material_overlay = _overlay_rol
+
+		for s in mi.get_surface_override_material_count():
+			var mat_orig: Material = mi.get_active_material(s)
+			if not (mat_orig is BaseMaterial3D):
+				continue
+			var mat := (mat_orig as BaseMaterial3D).duplicate() as BaseMaterial3D
+			if mat.emission_enabled:
+				mat.emission = color_rol
+				mat.emission_energy_multiplier = intensidad_emision_rol
+			else:
+				# Aclara ligeramente el casco oscuro con un matiz del color de rol
+				mat.albedo_color = mat.albedo_color.lerp(color_rol, 0.28)
+			mi.set_surface_override_material(s, mat)
+
+	# 3. Baliza dorsal luminosa para identificar el rol incluso desde lejos
+	if not is_instance_valid(_baliza_rol):
+		_baliza_rol = MeshInstance3D.new()
+		var esfera := SphereMesh.new()
+		esfera.radius = 0.28
+		esfera.height = 0.56
+		esfera.radial_segments = 10
+		esfera.rings = 6
+		_baliza_rol.mesh = esfera
+		_baliza_rol.position = Vector3(0.0, 0.65, 0.0)
+		add_child(_baliza_rol)
+
+	var mat_baliza := StandardMaterial3D.new()
+	mat_baliza.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_baliza.albedo_color = color_rol.lightened(0.35)
+	mat_baliza.emission_enabled = true
+	mat_baliza.emission = color_rol
+	mat_baliza.emission_energy_multiplier = 3.5
+	_baliza_rol.material_override = mat_baliza
+
+
+func aplicar_escalado_oleada(nivel: int) -> void:
+	var paso := maxi(0, nivel - 1)
+	if paso == 0:
+		return
+
+	var mult_vida := 1.0 + (paso * 0.22)
+	var mult_dano := 1.0 + (paso * 0.15)
+	var mult_vel := minf(1.30, 1.0 + (paso * 0.05))
+	var mult_recup := maxf(0.75, 1.0 - (paso * 0.05))
+
+	vida_base *= mult_vida
+	vida = vida_base
+	dano_contacto *= mult_dano
+	velocidad_base *= mult_vel
+	velocidad *= mult_vel
+	duracion_recuperacion *= mult_recup
+
+	if "dano_disparo" in self:
+		set("dano_disparo", float(get("dano_disparo")) * mult_dano)
 
 
 func establecer_objetivo(nuevo_objetivo: Node3D) -> void:
@@ -123,7 +218,6 @@ func _procesar_entrada() -> Vector3:
 	return Vector3.ZERO
 
 
-# Métodos virtuales que cada subclase especializa
 func _procesar_aproximacion(_distancia: float, _delta: float) -> Vector3:
 	return Vector3.ZERO
 
@@ -254,21 +348,22 @@ func recibir_dano(cantidad: float) -> void:
 
 func _destellar_impacto() -> void:
 	for nodo in find_children("*", "MeshInstance3D", true, false):
-		if nodo.get_parent() == _senal:
+		if nodo.get_parent() == _senal or nodo == _baliza_rol:
 			continue
 		var mi := nodo as MeshInstance3D
 		for s in mi.get_surface_override_material_count():
 			var mat := mi.get_active_material(s)
 			if not (mat is BaseMaterial3D):
 				continue
-			var flash := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+			var base_mat := mat as BaseMaterial3D
+			var flash := base_mat.duplicate() as BaseMaterial3D
 			flash.emission_enabled = true
 			flash.emission = Color(1.0, 0.95, 0.9)
-			flash.emission_energy_multiplier = 2.2
+			flash.emission_energy_multiplier = 4.0
 			mi.set_surface_override_material(s, flash)
 
 			var tw := create_tween()
-			tw.tween_property(flash, "emission_energy_multiplier", 0.0, 0.09)
+			tw.tween_property(flash, "emission_energy_multiplier", intensidad_emision_rol if base_mat.emission_enabled else 0.0, 0.09)
 			tw.tween_callback(_restaurar_material.bind(mi, s, mat))
 
 
