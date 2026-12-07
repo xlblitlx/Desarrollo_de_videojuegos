@@ -3,12 +3,17 @@ extends Node3D
 
 @export var mouse_sensitivity_base: float = 0.003
 @export var fov_base: float = 75.0
+@export var velocidad_flechas_grados: float = 60.0
 
 @export_group("Sensacion de Propulsor")
 @export var retroceso_propulsor: float = 2.6
 @export var elevacion_propulsor: float = 0.4
 @export var vibracion_propulsor: float = 0.008
 @export var suavizado_camara: float = 7.5
+
+@export_group("Limites de Inclinacion")
+@export var limite_mirar_abajo: float = 75.0
+@export var limite_mirar_arriba: float = 60.0
 
 @onready var _camara: Camera3D = find_child("Camera3D", true, false) as Camera3D
 @onready var _brazo: SpringArm3D = find_child("SpringArm3D", true, false) as SpringArm3D
@@ -102,7 +107,7 @@ func _procesar_rotacion_flechas(delta: float) -> void:
 		get_parent().rotate_y(giro_h * paso)
 	if giro_v != 0.0:
 		rotate_x(giro_v * paso)
-		rotation.x = clamp(rotation.x, deg_to_rad(-45.0), deg_to_rad(30.0))
+		rotation.x = clamp(rotation.x, deg_to_rad(-limite_mirar_abajo), deg_to_rad(limite_mirar_arriba))
 
 
 func _unhandled_input(event: InputEvent) -> void:
