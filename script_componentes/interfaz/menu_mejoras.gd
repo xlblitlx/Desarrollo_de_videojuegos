@@ -54,6 +54,7 @@ func _construir() -> void:
 	for i in range(3):
 		var b := UI.boton("")
 		b.name = "Carta%d" % (i + 1)
+		b.focus_mode = Control.FOCUS_NONE
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 18)
@@ -61,7 +62,7 @@ func _construir() -> void:
 		_cartas.add_child(b)
 		botones.append(b)
 
-	caja.add_child(UI.texto("1 / 2 / 3  Elegir     ·     TAB / FLECHAS  Navegar     ·     ENTER  Confirmar", 14, UI.SUAVE))
+	caja.add_child(UI.texto("CLIC IZQUIERDO  Elegir una mejora", 14, UI.SUAVE))
 	_adaptar()
 
 
@@ -104,18 +105,7 @@ func _abrir_menu(opciones: Array[Dictionary], nivel: int) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	visible = true
 	_adaptar()
-	if not botones.is_empty():
-		botones[0].grab_focus()
-
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or event.is_echo():
-		return
-	if event is InputEventKey and event.pressed:
-		if event.keycode >= KEY_1 and event.keycode <= KEY_3:
-			_al_pulsar_carta(event.keycode - KEY_1)
-			get_viewport().set_input_as_handled()
-
+	
 
 func _al_pulsar_carta(indice: int) -> void:
 	if _seleccionando or not visible or indice < 0 or indice >= _opciones_actuales.size() or gestor_mejoras == null:
