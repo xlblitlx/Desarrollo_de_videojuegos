@@ -116,12 +116,14 @@ func recibir_dano(cantidad: float) -> bool:
 
 
 func _ejecutar_efecto_destruccion() -> void:
+	var tamano_explosion := 2.0
 	match tipo:
 		TipoAsteroide.VOLATIL:
+			tamano_explosion = radio_explosion_volatil / 2.5
 			_detonar_onda_expansiva()
 		TipoAsteroide.MINERAL:
 			_soltar_orbes_experiencia(3)
-
+	EfectoCombate.crear(get_tree().current_scene, global_position, _color_base, tamano_explosion)
 
 func _detonar_onda_expansiva() -> void:
 	var radio_sq := radio_explosion_volatil * radio_explosion_volatil

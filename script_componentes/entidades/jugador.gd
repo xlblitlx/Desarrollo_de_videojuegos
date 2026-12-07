@@ -203,7 +203,7 @@ func _procesar_peligro_vacio(delta: float) -> void:
 
 
 func _procesar_propulsor(delta: float) -> void:
-	var quiere_propulsar := Input.is_action_pressed("ui_accept")
+	var quiere_propulsar := Input.is_action_pressed("propulsor")
 	var en_orbita := gestor_orbita != null and not gestor_orbita.esta_en_espacio_abierto()
 
 	if propulsor_agotado and energia_actual >= umbral_reactivacion:
@@ -260,5 +260,6 @@ func _procesar_movimiento(delta: float) -> void:
 	velocity = direction * vel_actual
 
 	if mesh and direction != Vector3.ZERO:
-		var target_basis := Basis.looking_at(direction, Vector3.UP)
-		mesh.global_transform.basis = mesh.global_transform.basis.slerp(target_basis, rotation_speed * delta)
+		var arriba := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
+		var target_basis := Basis.looking_at(direction, arriba)
+		mesh.global_transform.basis = mesh.global_transform.basis.orthonormalized().slerp(target_basis, rotation_speed * delta)

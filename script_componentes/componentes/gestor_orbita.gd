@@ -9,12 +9,28 @@ extends Node
 @export var tiempo_ignicion_salida: float = 0.75
 @export var impulso_despegue: float = 90.0
 
+@export_group("Balanceo Curacion Orbital")
+@export var max_curacion_por_segundo: float = 5.5
+@export var costo_energia_por_hp: float = 1.6
+@export var tiempo_bloqueo_curacion_combate: float = 2.8
+
 var progreso_escape: float = 0.0
 var intentando_escapar: bool = false
 var direccion_escape_radial: Vector3 = Vector3.ZERO
 
 var _planeta_recien_salido: Node3D = null
 var _cooldown_recaptura: float = 0.0
+var _bloqueo_curacion_restante: float = 0.0
+
+
+func _ready() -> void:
+	var padre := get_parent()
+	if padre and padre.has_signal("impacto_recibido"):
+		padre.impacto_recibido.connect(_al_recibir_impacto_jugador)
+
+
+func _al_recibir_impacto_jugador(_duracion_invulnerable: float) -> void:
+	_bloqueo_curacion_restante = tiempo_bloqueo_curacion_combate
 
 
 func _process(delta: float) -> void:
@@ -22,6 +38,9 @@ func _process(delta: float) -> void:
 		_cooldown_recaptura -= delta
 		if _cooldown_recaptura <= 0.0:
 			_planeta_recien_salido = null
+
+	if _bloqueo_curacion_restante > 0.0:
+		_bloqueo_curacion_restante -= delta
 
 
 func procesar_limites(jugador: CharacterBody3D) -> void:
@@ -49,10 +68,8 @@ func _procesar_frontera_orbital(jugador: CharacterBody3D) -> void:
 	var radio_maximo := 45.0 * planeta_actual.scale.x
 	var radio_minimo := radio_maximo * factor_radio_nucleo
 
-	# Vector radial 3D completo (cubre arriba, abajo y todos los ángulos de la esfera)
 	var normal_3d := desde_centro_3d.normalized() if dist_3d > 0.001 else Vector3.UP
 
-	# 1. Núcleo interior: desliza la nave alrededor de la superficie sin atascarla
 	if dist_3d < radio_minimo:
 		jugador.global_position = centro + normal_3d * radio_minimo
 		var vel_hacia_adentro := jugador.velocity.dot(normal_3d)
@@ -60,7 +77,6 @@ func _procesar_frontera_orbital(jugador: CharacterBody3D) -> void:
 			jugador.velocity -= normal_3d * vel_hacia_adentro
 		return
 
-	# 2. Frontera exterior 3D: retiene por completo en todos los ángulos hasta romper con el propulsor
 	if dist_3d >= radio_maximo:
 		if usa_propulsores and progreso_escape >= 0.85:
 			_planeta_recien_salido = planeta_actual
@@ -180,8 +196,14 @@ func recolectar_recursos_orbitales(energia_solicitada: float, delta: float) -> V
 	var curacion := 0.0
 	if planeta.has_method("extraer_energia_orbital"):
 		energia = planeta.extraer_energia_orbital(energia_solicitada)
-		if planeta.has_method("obtener_porcentaje_carga") and planeta.obtener_porcentaje_carga() > 0.0:
+
+		var puede_curar := _bloqueo_curacion_restante <= 0.0 and not usa_propulsores
+		if puede_curar and planeta.has_method("obtener_porcentaje_carga") and planeta.obtener_porcentaje_carga() > 0.05:
 			if "reparacion_casco_por_seg" in planeta:
-				curacion = planeta.reparacion_casco_por_seg * delta
+				var tasa_base := float(planeta.reparacion_casco_por_seg)
+				if tasa_base > 0.0:
+					var hp_deseado := minf(tasa_base, max_curacion_por_segundo) * delta
+					var energia_consumida: float = planeta.extraer_energia_orbital(hp_deseado * costo_energia_por_hp)
+					curacion = energia_consumida / maxf(costo_energia_por_hp, 0.1)
 
 	return Vector2(energia, curacion)

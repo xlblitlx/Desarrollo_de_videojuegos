@@ -4,7 +4,6 @@
 [ext_resource type="PackedScene" uid="uid://6d200oepmug2" path="res://assets/modelos/space_battleship_lowpoly.fbx" id="fbx_nave"]
 [ext_resource type="Script" uid="uid://extvbahbtxhj" path="res://script_componentes/entidades/modelo_nave.gd" id="mod_nave"]
 
-
 [sub_resource type="SphereShape3D" id="SphereShape3D_lnqom"]
 radius = 2.324165
 
@@ -13,7 +12,7 @@ radius = 3.0008945
 
 [node name="Enemigo" type="CharacterBody3D" unique_id=75312878 groups=["enemigos"]]
 collision_layer = 2
-collision_mask = 2
+collision_mask = 10
 script = ExtResource("1_y1s7h")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1107702082]
