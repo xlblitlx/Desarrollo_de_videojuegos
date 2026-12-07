@@ -23,6 +23,7 @@
 [ext_resource type="AudioStream" uid="uid://dwaprrf6iagp7" path="res://assets/sonidos/muerteJugador.ogg" id="23_0fn4h"]
 [ext_resource type="AudioStream" uid="uid://0kd1apmsbwmk" path="res://assets/sonidos/powerUp.wav" id="24_0fn4h"]
 [ext_resource type="AudioStream" uid="uid://b8hh6svektfbr" path="res://assets/sonidos/energiaPlaneta.ogg" id="24_tf6l5"]
+[ext_resource type="AudioStream" uid="uid://5sdvyoj5cwun" path="res://assets/sonidos/Fondo1.mp3" id="26_g3ndy"]
 [ext_resource type="Script" uid="uid://d3bey06sixdjt" path="res://script_componentes/interfaz/FeedbackUX.gd" id="26_tf6l5"]
 [ext_resource type="Script" uid="uid://clt1khaw3a6eq" path="res://script_componentes/interfaz/AlertaSonora.gd" id="27_4w1y4"]
 [ext_resource type="Script" uid="uid://coy7cyoievxif" path="res://script_componentes/interfaz/EfectosDanoNave.gd" id="28_g3ndy"]
@@ -139,6 +140,7 @@ sfx_disparo = ExtResource("22_guo1l")
 sfx_explosion = ExtResource("23_0fn4h")
 sfx_nivel = ExtResource("24_0fn4h")
 sfx_planeta_agotado = ExtResource("24_tf6l5")
+playlist_musica = Array[AudioStream]([ExtResource("26_g3ndy")])
 
 [node name="FeedbackUX" type="Node" parent="." unique_id=516714649]
 

@@ -8,11 +8,17 @@ extends Node
 @export var sfx_nivel: AudioStream
 @export var sfx_planeta_agotado: AudioStream
 
+@export_group("Musica de Fondo")
+@export var playlist_musica: Array[AudioStream] = []
+
 @export_group("Volumen (dB)")
 @export var volumen_disparo_db: float = -12.0
 @export var volumen_general_db: float = -6.0
+@export var volumen_musica_db: float = -8.0
 
 var _pool: Array[AudioStreamPlayer] = []
+var _reproductor_musica: AudioStreamPlayer
+var _indice_musica: int = 0
 
 
 func _ready() -> void:
@@ -22,6 +28,8 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
+
+	_iniciar_musica()
 
 	if EventosJuego:
 		if EventosJuego.has_signal("enemigo_eliminado"):
@@ -60,6 +68,23 @@ func reproducir_nivel() -> void:
 
 func reproducir_alerta() -> void:
 	_reproducir(sfx_planeta_agotado, volumen_general_db, 0.95, 1.05)
+
+
+func _iniciar_musica() -> void:
+	if playlist_musica.is_empty():
+		return
+	_reproductor_musica = AudioStreamPlayer.new()
+	_reproductor_musica.bus = "Musica"
+	_reproductor_musica.volume_db = volumen_musica_db
+	_reproductor_musica.finished.connect(_siguiente_cancion)
+	add_child(_reproductor_musica)
+	_siguiente_cancion()
+
+
+func _siguiente_cancion() -> void:
+	_reproductor_musica.stream = playlist_musica[_indice_musica]
+	_reproductor_musica.play()
+	_indice_musica = (_indice_musica + 1) % playlist_musica.size()
 
 
 func _reproducir(stream: AudioStream, vol_db: float, pitch_min: float, pitch_max: float) -> void:
