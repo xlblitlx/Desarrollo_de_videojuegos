@@ -7,5 +7,4 @@
 [node name="CampoAsteroides" type="Node3D" unique_id=1394972799]
 script = ExtResource("1_arvyt")
 asteroide_scene = ExtResource("2_sug62")
-
-[node name="CapsulaRecurso" parent="." unique_id=943935885 instance=ExtResource("3_sug62")]
+capsula_recurso_scene = ExtResource("3_sug62")

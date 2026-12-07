@@ -3,7 +3,6 @@ extends Node3D
 
 @export var mouse_sensitivity_base: float = 0.003
 @export var fov_base: float = 75.0
-@export var velocidad_flechas_grados: float = 60.0
 
 @export_group("Sensacion de Propulsor")
 @export var retroceso_propulsor: float = 2.6
